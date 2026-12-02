@@ -117,6 +117,25 @@ juju ssh magnum/0 -- sudo python3 /tmp/fix-flannel-final.py [--dry-run]
 > The driver source path lives in the magnum package at
 > `/usr/lib/python3/dist-packages/magnum/`.
 
+### CA rotation fragment (`rotate-kubernetes-ca-certs-master.sh`)
+
+The same script also fixes the CA-rotation fragment. Its last step is an
+unconditional `kubectl patch daemonset -n kube-system calico-node` under
+`set -eu -o pipefail`; with Flannel there is no `calico-node`, so the master part of
+`openstack coe ca rotate` exits 1 *after* the master certificates were replaced, the
+worker part never runs, the worker keeps the old CA and goes `NotReady`. The fix runs
+the patch only when the DaemonSet exists (states **PRISTINE** → **FINAL**, same
+safety rules as above). It lives in the same package, so it is lost and re-applied
+together with the flannel fix. `--only flannel|rotate` limits a run to one fragment.
+
+Tested on the reference cloud: with the fix, a rotation **started by the cluster
+creator** finished as `UPDATE_COMPLETE` in ~5 min with both nodes `Ready`. A rotation
+started by another user still hangs in `UPDATE_IN_PROGRESS` — Heat
+(`deferred_auth_method = trusts`) regenerates the stack trust for the new user and
+then rejects the nodes' signals (`Attempt to use stored_context with no user_creds`).
+See [`../Kubernetes/k8s-cluster-usage.md`](../Kubernetes/k8s-cluster-usage.md) for
+the effect on kubeconfigs.
+
 ### What survives what
 
 | Fix | Survives reboot | Survives node replace | Survives charm refresh / pkg upgrade |
@@ -124,6 +143,7 @@ juju ssh magnum/0 -- sudo python3 /tmp/fix-flannel-final.py [--dry-run]
 | Golden template labels | N/A (template) | N/A | yes (template) |
 | Flannel init container (rancher + wget) | ✓ (etcd) | ✓ (re-scheduled) | **re-patch** (magnum pkg) |
 | Flannel binary on nodes | ✓ (init container re-runs) | ✓ (init container re-runs) | ✓ (if fragment patched) |
+| CA-rotation fragment (guarded `calico-node` patch) | ✓ | N/A (magnum unit) | **re-patch** (magnum pkg) |
 | `cluster-user-trust=true` (juju config) | ✓ | ✓ | ✓ |
 | `heat_stack_user` role | ✓ | ✓ | ✓ |
 | Vault CA via `vault:certificates` relation | ✓ | ✓ | ✓ |
@@ -135,9 +155,10 @@ juju ssh magnum/0 -- sudo python3 /tmp/fix-flannel-final.py [--dry-run]
 ## 3. Remaining manual work after charm refresh / magnum package upgrade
 
 ```bash
-# 1. re-patch flannel-service.sh on magnum/0 (idempotent; no-op if already final).
-#    The fragment lives in the python3-magnum package, so an OpenStack package
-#    upgrade reverts it — a charm-only refresh does not. See §2.
+# 1. re-patch flannel-service.sh and rotate-kubernetes-ca-certs-master.sh on
+#    magnum/0 (idempotent; no-op if already final). Both fragments live in the
+#    python3-magnum package, so an OpenStack package upgrade reverts them — a
+#    charm-only refresh does not. See §2.
 juju scp Magnum/fix-flannel-final.py magnum/0:/tmp/
 juju ssh magnum/0 -- sudo python3 /tmp/fix-flannel-final.py --dry-run
 juju ssh magnum/0 -- sudo python3 /tmp/fix-flannel-final.py

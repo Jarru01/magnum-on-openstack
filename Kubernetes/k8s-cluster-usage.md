@@ -80,11 +80,29 @@ project-scoped. Workflow + options: see the permission model in
   days) and magnum offers no revocation for it. Do **not** shorten
   `term_of_validity` as a mitigation — the same setting also governs the cluster
   CA, node certificates and the conductor certificate. The only way to invalidate
-  issued kubeconfigs is CA rotation (`openstack coe ca rotate <cluster>`), which
-  restarts all Deployments/DaemonSets and the control-plane services, invalidates
-  ServiceAccount tokens, and needs the creator's trust to be valid (nodes fetch
-  their new certs through the trust in `make-cert.sh`). *Not yet tested on this
-  cloud.*
+  issued kubeconfigs is CA rotation (`openstack coe ca rotate <cluster>`).
+  Tested on the reference cloud (2026-12):
+  * old client certificates are rejected with `401 Unauthorized` (even with server
+    verification disabled); freshly downloaded kubeconfigs (CLI and Skyline) work;
+  * the control-plane services and all Deployments/DaemonSets are restarted —
+    expect a ~2 min API outage for in-cluster clients;
+  * ServiceAccount signing keys are **not** changed, so ServiceAccount tokens stay
+    valid;
+  * it needs the rotate fragment fix from
+    [`fix-flannel-final.py`](../Magnum/fix-flannel-final.py) — without it the
+    master script fails on the non-existent `calico-node` DaemonSet, the worker
+    keeps the old CA and goes `NotReady`;
+  * **run it as the cluster creator.** A rotation by another project member (or an
+    admin) makes Heat regenerate the stack trust, and the nodes' completion
+    signals then fail (`Attempt to use stored_context with no user_creds`) — the
+    cluster sits in `UPDATE_IN_PROGRESS` until the stack timeout and the worker is
+    never rotated;
+  * it needs the creator's trust to be valid. Once the creator has lost their
+    roles the rotation fails immediately (`UPDATE_FAILED`); magnum has already
+    replaced the CA in its store, so new kubeconfigs no longer work while the
+    departed creator's old one still does — and the cluster cannot even finish
+    deleting until the creator's role is restored. Rotate (or delete) **before**
+    removing a creator's roles.
 * Users **never** receive the node SSH key (`magnum-k8s.pem`) — node-level access
   stays admin/operator-only.
 * For per-user RBAC later: `openstack coe cluster config --use-keystone` produces a

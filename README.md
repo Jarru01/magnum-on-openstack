@@ -56,7 +56,7 @@ Document | Description
 [Architecture overview](OpenStack/architecture-overview.md) | How Magnum → Heat creates clusters, component maps, storage model
 [Cloud prerequisites](OpenStack/cloud-prerequisites.md) | What a target cloud must provide (API reachability, egress, Cinder/Octavia/Barbican) + symptom table
 [Known limitations](OpenStack/limitations.md) | Internet dependency, EOL stack, storage/PVCs by cloud, etcd backups, LoadBalancer verified
-[Flannel patch](Magnum/fix-flannel-final.py) | The patched `flannel-service.sh` — init container copies `/flannel` from the rancher mirror and fetches the standard CNI plugins, eliminating node-level CNI fixes
+[Flannel patch](Magnum/fix-flannel-final.py) | Patches two magnum fragments idempotently: `flannel-service.sh` (init container copies `/flannel` from the rancher mirror and fetches the standard CNI plugins, eliminating node-level CNI fixes) and `rotate-kubernetes-ca-certs-master.sh` (CA rotation no longer fails on the missing `calico-node` DaemonSet)
 [Kubeconfig examples](Kubernetes/kubeconfig-dashboard-token.example.yaml) / [DNAT](Kubernetes/kubeconfig-dnat.example.yaml) | Ready templates for dashboard and DNAT kubeconfig files
 
 ## Troubleshooting
