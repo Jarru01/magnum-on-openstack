@@ -31,8 +31,8 @@ Read these four in order — they take you from a deployed cloud to a working cl
    (including the `vault:certificates` relation), the post-deploy fixes, and the
    trustee domain setup.
 2. [Magnum fixes & maintenance](OpenStack/magnum-fixes-and-maintenance.md) §1–3 — the
-   recurring unit-level fixes to keep in place (keystone v3 + the flannel fragment
-   patch).
+   recurring unit-level fixes to keep in place (keystone v3, the flannel fragment
+   patch and the `policy.d` overrides).
 3. [Golden cluster template](Magnum/golden-cluster-template.md) — create the
    cloud-wide template and onboard a project/user.
 4. [Cluster usage (kubectl)](Kubernetes/k8s-cluster-usage.md) — download the
@@ -57,6 +57,7 @@ Document | Description
 [Cloud prerequisites](OpenStack/cloud-prerequisites.md) | What a target cloud must provide (API reachability, egress, Cinder/Octavia/Barbican) + symptom table
 [Known limitations](OpenStack/limitations.md) | Internet dependency, EOL stack, storage/PVCs by cloud, etcd backups, LoadBalancer verified
 [Flannel patch](Magnum/fix-flannel-final.py) | Patches two magnum fragments idempotently: `flannel-service.sh` (init container copies `/flannel` from the rancher mirror and fetches the standard CNI plugins, eliminating node-level CNI fixes) and `rotate-kubernetes-ca-certs-master.sh` (CA rotation no longer fails on the missing `calico-node` DaemonSet)
+[Magnum policy overrides](Magnum/policy.d/90-kis-restrict.yaml) | `/etc/magnum/policy.d` file: only the cluster creator (or admin) deletes a cluster or rotates its CA; only the owning project (or admin) edits or deletes a cluster template — see the fixes doc §1, issue 6
 [Kubeconfig examples](Kubernetes/kubeconfig-dashboard-token.example.yaml) / [DNAT](Kubernetes/kubeconfig-dnat.example.yaml) | Ready templates for dashboard and DNAT kubeconfig files
 
 ## Troubleshooting

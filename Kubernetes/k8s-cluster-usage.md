@@ -92,8 +92,10 @@ project-scoped. Workflow + options: see the permission model in
     [`fix-flannel-final.py`](../Magnum/fix-flannel-final.py) — without it the
     master script fails on the non-existent `calico-node` DaemonSet, the worker
     keeps the old CA and goes `NotReady`;
-  * **run it as the cluster creator.** A rotation by another project member (or an
-    admin) makes Heat regenerate the stack trust, and the nodes' completion
+  * **run it as the cluster creator.** With the `policy.d` override
+    ([`magnum-fixes-and-maintenance.md`](../OpenStack/magnum-fixes-and-maintenance.md)
+    §1, issue 6) other project members get 403. Without it, a rotation by another
+    project member (or an admin) makes Heat regenerate the stack trust, and the nodes' completion
     signals then fail (`Attempt to use stored_context with no user_creds`) — the
     cluster sits in `UPDATE_IN_PROGRESS` until the stack timeout and the worker is
     never rotated;

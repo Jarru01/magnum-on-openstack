@@ -196,8 +196,8 @@ operator-only in all cases.
 
 | Resource | Scope | Who can see/use it |
 |---|---|---|
-| Cluster | **Project** | Any user in the project (view/list) |
-| Cluster template | **Project** (or public) | Any user in the project (or all projects if `--public`) |
+| Cluster | **Project** | Any user in the project (view/list); delete and CA rotation only the creator or an admin with the `policy.d` override |
+| Cluster template | **Project** (or public) | Any user in the project (or all projects if `--public`); change/delete only the owning project or an admin with the `policy.d` override — without it **any member of any project** can edit or delete a public template |
 | Keypair | **User** | Only the user who created it |
 | Kubeconfig (`cluster config`) | Project to view; **creator to fetch** | Owner (creator); cloud administrators only via the cloud-wide `admin` role — see §3 |
 | Node SSH access | **User** (needs keypair) | Only the user who owns the keypair |
@@ -253,14 +253,17 @@ administrators.
 |---|---|---|---|
 | **1. Creator/owner — recommended, least-privilege** | `member` role; the user **creates their own cluster** | only clusters that user created | The self-service, one-cluster-per-owner model the golden template enables and this repository assumes |
 | **2. `admin` role — not for users** | `admin` in the project | any cluster in the token's project (kubeconfig) | Works (verified 2026-08-29), but `admin` is cloud-wide in magnum — see above. For cloud administrators only, never as a kubeconfig grant |
-| **3. Relax magnum policy** | patch `certificate:get` / `certificate:create` in `/etc/magnum/policy.json`, e.g. to `rule:admin_or_owner` | any member of the project for any cluster in it | Lets any project member mint cluster-admin creds → only for trusted clouds. The charm **re-renders** `policy.json` on refresh/reboot, so the patch reverts |
+| **3. Relax magnum policy** | patch `certificate:get` / `certificate:create` in `/etc/magnum/policy.json`, e.g. to `rule:admin_or_owner` | any member of the project for any cluster in it | Lets any project member mint cluster-admin creds → only for trusted clouds. The charm **re-renders** `policy.json` on refresh/reboot, so a patch there reverts; an override in `/etc/magnum/policy.d/` persists (not recommended for these two rules) |
 
 ### Practical model
 
 - **Creator** can get kubeconfig for their own cluster and use kubectl
 - **Cloud administrators** (`admin` role) can get kubeconfig for clusters in the
   project their token is scoped to, and manage clusters in every project
-- **Other project members** can see/list clusters but get the 403 above on kubeconfig
+- **Other project members** can see/list clusters but get the 403 above on kubeconfig;
+  with the `policy.d` override they also get 403 on cluster delete and CA rotation
+  ([`../OpenStack/magnum-fixes-and-maintenance.md`](../OpenStack/magnum-fixes-and-maintenance.md)
+  §1, issue 6 — without it the charm's `policy.json` allows both)
 - **Nobody can SSH** into cluster nodes without a keypair
 
 > **Access level:** whoever obtains a kubeconfig — creator or cloud admin — gets a

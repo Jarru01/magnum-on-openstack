@@ -1,0 +1,14 @@
+# Magnum policy overrides, installed as /etc/magnum/policy.d/90-kis-restrict.yaml
+# (root:magnum, 0640; directory root:magnum, 0750). The magnum charm renders only
+# /etc/magnum/policy.json, which allows these operations to any project member
+# (deny_cluster_user / admin_or_owner); oslo.policy loads this directory on top of
+# it without a service restart. See OpenStack/magnum-fixes-and-maintenance.md §1.
+#
+# Only the cluster creator (or a cloud admin) may delete a cluster or rotate its CA.
+"cluster:delete": "rule:admin_or_user"
+"certificate:rotate_ca": "rule:admin_or_user"
+# Only the owning project (or a cloud admin) may change or delete a cluster template.
+# Without this, any member of any project can edit a public template and delete it
+# while no cluster references it.
+"clustertemplate:update": "rule:admin_or_owner"
+"clustertemplate:delete": "rule:admin_or_owner"

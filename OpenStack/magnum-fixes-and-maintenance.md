@@ -18,6 +18,7 @@ remaining unit-level fixes are small and well understood.
 | 3 | `cluster-user-trust` defaults to false | deploy | `juju config magnum cluster-user-trust=true` | not re-triggered once set |
 | 4 | `heat_stack_user` role missing | first cluster ever (one-time) | `openstack role create heat_stack_user` | never (additive) |
 | 5 | All mysql-routers stale → read-only DB errors (500) on any write | deploy / DB failover / **reboot** | restart every `*-mysql-router.service` | DB primary change, **reboot** (see DR doc) |
+| 6 | Charm `policy.json` lets **any project member** delete a cluster or rotate its CA, and **any member of any project** edit or delete a public cluster template | deploy (charm policy) | install `policy.d` overrides — see below | not re-triggered (charm does not manage `policy.d`) |
 
 ### Canonical fix block (issue 2)
 
@@ -45,6 +46,45 @@ juju exec --unit magnum/0 -- sudo systemctl restart magnum-api magnum-conductor
 persists until `juju refresh`/`upgrade-charm`; a sed on the rendered `magnum.conf`
 alone is lost on the next re-render. (The old pre-TLS haproxy-backend bug is resolved by the TLS topology
 the certificates relation enables — see [`disaster-recovery.md`](disaster-recovery.md).)
+
+### Policy restrictions (issue 6)
+
+The charm renders `/etc/magnum/policy.json` with legacy rules: `cluster:delete` is
+`rule:deny_cluster_user` (anyone but the cluster's trustee) and
+`certificate:rotate_ca` is `rule:admin_or_owner` (any role in the project). Cluster
+templates are worse: magnum resolves a **public** template for every project
+(`get_cluster_template_by_uuid/name` unions public templates), and
+`clustertemplate:update` / `delete` are `rule:deny_cluster_user` — so a plain
+`member` of **any** project can change the golden template, and delete it while no
+cluster references it. Only flipping `public`/`hidden` is admin-only
+(`clustertemplate:publish`). The charm has no `policyd-override` option, but
+oslo.policy also loads `/etc/magnum/policy.d/`, which the charm does not touch.
+
+[`../Magnum/policy.d/90-kis-restrict.yaml`](../Magnum/policy.d/90-kis-restrict.yaml)
+restricts cluster delete and CA rotation to the creator or an admin
+(`rule:admin_or_user`) and template update/delete to the owning project or an admin
+(`rule:admin_or_owner`). Install it on every magnum unit (repeat for `magnum/1`, …
+if `juju status magnum` shows more):
+
+```bash
+juju scp Magnum/policy.d/90-kis-restrict.yaml magnum/0:/tmp/
+juju ssh magnum/0 -- 'sudo install -d -o root -g magnum -m 750 /etc/magnum/policy.d && sudo install -o root -g magnum -m 640 /tmp/90-kis-restrict.yaml /etc/magnum/policy.d/ && rm /tmp/90-kis-restrict.yaml && sudo cat /etc/magnum/policy.d/90-kis-restrict.yaml'
+# roll back: juju ssh magnum/0 -- sudo rm -rf /etc/magnum/policy.d
+```
+
+No restart is needed. Tested on the reference cloud (2026-12):
+
+- another project member gets `Policy doesn't allow cluster:delete` /
+  `certificate:rotate_ca to be performed (HTTP 403)` and can still see the cluster;
+  the creator can rotate and delete;
+- a `member` of another project could rename, edit and **delete** a public template
+  before the override, and gets `403` for all three after it; templates of the
+  user's own project and cluster creation from public templates are unaffected;
+- the file survived a `config-changed` hook with a `magnum-api` restart (charm refresh
+  and package upgrade not tested — check it afterwards, see §3).
+
+Consequence: when a cluster creator leaves, an admin deletes their clusters (only
+the creator can still rotate the CA).
 
 ---
 
@@ -148,6 +188,7 @@ the effect on kubeconfigs.
 | `heat_stack_user` role | ✓ | ✓ | ✓ |
 | Vault CA via `vault:certificates` relation | ✓ | ✓ | ✓ |
 | Keystone-v3 template patch (issue 2) | ✓ (charm dir) | ✓ | **re-patch** (charm) |
+| `policy.d` overrides (issue 6) | ✓ | N/A (magnum unit) | ✓ on `config-changed`; refresh/pkg upgrade untested — **verify** |
 | Golden cluster template (magnum DB) | ✓ | ✓ | ✓ |
 
 ---
@@ -167,6 +208,8 @@ juju ssh magnum/0 -- sudo python3 /tmp/fix-flannel-final.py
 #    the v2.0→v3 sed (see §1 canonical block)
 # 3. verify cluster-user-trust persisted:
 juju config magnum | grep cluster-user-trust   # expect: cluster-user-trust: "true"
+# 4. verify the policy overrides are still in place (see §1, issue 6):
+juju ssh magnum/0 -- sudo cat /etc/magnum/policy.d/90-kis-restrict.yaml
 ```
 
 ---
