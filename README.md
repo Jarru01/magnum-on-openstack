@@ -1,41 +1,36 @@
-# Magnum Cluster Guides on OpenStack (MaaS + Juju)
+# Magnum Cluster Guides on OpenStack (MAAS + Juju)
 
 Guides, configuration files and notes on deploying the OpenStack **Magnum**
-(container orchestration / COE) service on a private OpenStack cloud managed via
-**MaaS** and **Juju** — up to creating fully working Kubernetes clusters.
+service on a private OpenStack cloud managed with **MAAS** and **Juju**, up to
+creating working Kubernetes clusters.
 
-> **Stack:** OpenStack 2023.2 (Bobcat) · Magnum 17.0.1, heat driver
-> `k8s_fedora_coreos_v1` · Kubernetes 1.26 on Fedora CoreOS 38 · Skyline · Juju
-> charms on MAAS.
->
-> Built on a 2-node reference cloud; storage (Cinder CSI) was verified on a second,
-> Cinder-capable cloud.
-> The golden cluster template bakes in every known fix, so users create clusters
-> with zero SSH and zero manual node surgery.
+Stack: OpenStack 2023.2 (Bobcat), Magnum 17.0.1 with the Heat driver
+`k8s_fedora_coreos_v1`, Kubernetes 1.26 on Fedora CoreOS 38, Skyline, Juju
+charms on MAAS. Built on a 2-node lab cloud; Cinder CSI storage was verified on
+a second cloud that has Cinder. The cluster template in these guides includes
+all the fixes below, so creating a cluster needs no SSH or manual work on the
+nodes.
 
-> **Note on addresses:** IPs in these guides use reserved documentation ranges
-> (RFC 5737); replaceable values — including **names** such as the external network,
-> DNS resolver, keypair, image and flavor — are written in `<angle brackets>`. They
-> are examples, not the live cloud's addresses or passwords. The golden template
-> includes a "replace the placeholders" table.
+> **Placeholders and lab topology:** IPs use the RFC 5737 documentation ranges,
+> and values to replace (external network, DNS resolver, keypair, image, flavor)
+> are written in `<angle brackets>`. The cluster template guide has a table of
+> them. The lab cloud's floating IPs are not routable from outside, so some
+> guides include MAAS `nft` DNAT workarounds that a cloud with routable
+> floating IPs does not need.
 
-> **Topology note:** this is a **reference/lab cloud** — its cluster FIPs are not
-> routable from outside, so some guides include MAAS `nft` DNAT workarounds.
-> On production OpenStack with routable FIPs those steps do not apply.
+## Start here: getting Magnum working
 
-## Start here — getting Magnum fully working
+Read these four in order. They take you from a deployed cloud to a working cluster:
 
-Read these four in order — they take you from a deployed cloud to a working cluster:
-
-1. [Magnum deployment guide](Magnum/magnum-deployment-guide.md) — deploy the service
+1. [Magnum deployment guide](Magnum/magnum-deployment-guide.md): deploy the service
    (including the `vault:certificates` relation), the post-deploy fixes, and the
    trustee domain setup.
-2. [Magnum fixes & maintenance](OpenStack/magnum-fixes-and-maintenance.md) §1–3 — the
+2. [Magnum fixes & maintenance](OpenStack/magnum-fixes-and-maintenance.md) §1–3: the
    recurring unit-level fixes to keep in place (keystone v3, the flannel fragment
    patch and the `policy.d` overrides).
-3. [Golden cluster template](Magnum/golden-cluster-template.md) — create the
+3. [Golden cluster template](Magnum/golden-cluster-template.md): create the
    cloud-wide template and onboard a project/user.
-4. [Cluster usage (kubectl)](Kubernetes/k8s-cluster-usage.md) — download the
+4. [Cluster usage (kubectl)](Kubernetes/k8s-cluster-usage.md): download the
    kubeconfig and use the cluster.
 
 Optional next steps: [Kubernetes dashboard](Kubernetes/kubernetes-dashboard.md) ·
@@ -57,7 +52,7 @@ Document | Description
 [Cloud prerequisites](OpenStack/cloud-prerequisites.md) | What a target cloud must provide (API reachability, egress, Cinder/Octavia/Barbican) + symptom table
 [Known limitations](OpenStack/limitations.md) | Internet dependency, EOL stack, storage/PVCs by cloud, etcd backups, LoadBalancer verified
 [Flannel patch](Magnum/fix-flannel-final.py) | Patches two magnum fragments idempotently: `flannel-service.sh` (init container copies `/flannel` from the rancher mirror and fetches the standard CNI plugins, eliminating node-level CNI fixes) and `rotate-kubernetes-ca-certs-master.sh` (CA rotation no longer fails on the missing `calico-node` DaemonSet)
-[Magnum policy overrides](Magnum/policy.d/90-kis-restrict.yaml) | `/etc/magnum/policy.d` file: only the cluster creator (or admin) deletes a cluster or rotates its CA; only the owning project (or admin) edits or deletes a cluster template — see the fixes doc §1, issue 6
+[Magnum policy overrides](Magnum/policy.d/90-kis-restrict.yaml) | `/etc/magnum/policy.d` file: only the cluster creator (or admin) deletes a cluster or rotates its CA; only the owning project (or admin) edits or deletes a cluster template (see the fixes doc §1, issue 6)
 [Kubeconfig examples](Kubernetes/kubeconfig-dashboard-token.example.yaml) / [DNAT](Kubernetes/kubeconfig-dnat.example.yaml) | Ready templates for dashboard and DNAT kubeconfig files
 
 ## Troubleshooting
@@ -74,7 +69,7 @@ cloud administrator) passes Magnum's certificates policy: the client generates a
 
 The model is **one cluster per owner**: let the user create their own cluster
 (self-service) and download its kubeconfig themselves. Do **not** grant the `admin`
-role for kubeconfig access — in Magnum `admin` is not project-scoped (an `admin` in
+role for kubeconfig access: in Magnum `admin` is not project-scoped (an `admin` in
 any project can view, resize and delete clusters in **all** projects), so keep it
 for cloud administrators. Full permission model + options:
 [`Magnum/golden-cluster-template.md`](Magnum/golden-cluster-template.md).
@@ -113,14 +108,14 @@ Use flavor **≥ `2c2r20d`** (golden template default). See
 
 ### Issue 4: Skyline "Error, Unable to get Data" on Create Cluster
 
-Upstream JS bug in `checkVolumeQuota()` — it destructures `cinderQuota` without a
+Upstream JS bug in `checkVolumeQuota()`: it destructures `cinderQuota` without a
 fallback when Cinder is absent.
 
 #### Solution
 
 Patch `{left:l=0}=r` → `{left:l=0}=r||{}` in the minified console JS on each Skyline
 unit, and run `regenerate-nginx` on **every** Skyline unit (the nginx config is
-per-unit — running it on the leader only leaves the other units stale) if Container
+per-unit, so running it on the leader only leaves the other units stale) if Container
 Infra tabs were rendered before magnum existed.
 [`Magnum/first-cluster-build-log.md`](Magnum/first-cluster-build-log.md).
 
@@ -128,7 +123,7 @@ Infra tabs were rendered before magnum existed.
 
 Every other API works, only magnum fails. The charm's keystone template has an
 int-vs-string bug: keystone publishes `api_version` as an int, the interface
-JSON-decodes it to int `3`, but the template compares to string `"3"` — so renders
+JSON-decodes it to int `3`, but the template compares to string `"3"`, so renders
 emit the legacy `v2.0` auth paths, which breaks auth.
 
 #### Solution
@@ -137,20 +132,20 @@ Patch the render template once so all future renders emit `v3` (and correct the
 already-rendered file if needed):
 [`OpenStack/magnum-fixes-and-maintenance.md`](OpenStack/magnum-fixes-and-maintenance.md) §1.
 
-### Issue 6: Cluster build stalls — nodes can't reach the OpenStack APIs
+### Issue 6: Cluster build stalls because nodes can't reach the OpenStack APIs
 
 Cluster sits at `master_config_deployment`; on the master,
 `sudo podman logs heat-container-agent` shows
 `Error communicating with http://<heat>:<port>/...` and `Source [heat]
 Unavailable`. The public Keystone/Heat endpoints are not reachable from the tenant
-network — the agent authenticates to Keystone with a baked `auth_url` and resolves
+network: the agent authenticates to Keystone with a baked `auth_url` and resolves
 Heat through the catalog `publicURL`.
 
 #### Solution
 
 Route/firewall the **public** Keystone and Heat API addresses (Keystone 5000; Heat
 **8000 and 8004**) to the cluster networks, then let the agent retry (or restart it:
-`sudo systemctl restart heat-container-agent`). Verify with `curl` from the master —
+`sudo systemctl restart heat-container-agent`). Verify with `curl` from the master,
 **not** `ping` (ICMP is commonly dropped while the TCP API ports work). Full
 checklist: [`OpenStack/cloud-prerequisites.md`](OpenStack/cloud-prerequisites.md).
 
