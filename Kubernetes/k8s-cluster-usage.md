@@ -107,10 +107,9 @@ project-scoped. Workflow + options: see the permission model in
     removing a creator's roles.
 * Users **never** receive the node SSH key (`magnum-k8s.pem`) — node-level access
   stays admin/operator-only.
-* For per-user RBAC later: `openstack coe cluster config --use-keystone` produces a
-  token-authenticated kubeconfig backed by the in-cluster `k8s-keystone-auth`
-  webhook *(untested on this cloud — the webhook DaemonSet runs, but the flag's
-  token flow has not been verified end-to-end)*. Default remains the admin cert.
+* For access tied to the OpenStack identity, the in-cluster `k8s-keystone-auth`
+  webhook accepts Keystone tokens — verified end to end, see "Keystone-token
+  access" below. Default remains the admin cert.
 
 ### Giving team members access (ServiceAccounts, verified)
 
@@ -179,34 +178,87 @@ could not read the other member's namespace, and removing a member with
 > kubeconfig group- and world-readable (Helm warns about it). Run
 > `chmod 600 <dir>/config`, and do the same with the member kubeconfigs.
 
-### Future work: role-scoped kubeconfigs for shared clusters
+### Keystone-token access (verified, optional)
 
-Team access today uses ServiceAccounts (above): it works without touching OpenStack
-but is managed by hand by the cluster creator and carries no user identity. If that
-stops being enough, the relevant facts and options for identity-based access:
+An alternative to ServiceAccounts that uses the **OpenStack identity**: every
+Magnum cluster already runs the `k8s-keystone-auth` webhook (label
+`keystone_auth_enabled`, default on). It validates Keystone tokens and maps the
+user's role **in the cluster's project** to Kubernetes permissions (ConfigMap
+`kube-system/k8s-keystone-auth-policy`, rendered from the magnum charm's
+`keystone_auth_default_policy.json`):
 
-* **`--use-keystone` already exists** and produces a `token:` kubeconfig — but it
-  is gated by the **same** `certificate:get` policy as the cert path, because the
-  CLI still fetches the cluster CA from `GET /v1/certificates/<cluster>` first.
-  So today it works only for the creator (or a cloud admin), not for plain members.
-* **The real blocker for members isn't assembly, it's the policy gate.** The `GET`
-  endpoint already returns **only the cluster CA** — magnum never hands out an admin
-  client cert; the client mints one via CSR (`certificate:create`). But in the
-  default policy `certificate:get` and `certificate:create` share the same
-  creator/admin rule, so a member cannot fetch even the CA. There is also no
-  server-side "token kubeconfig" mode.
-* **Viable route A (dashboard-backed):** a role-differentiated download — the
-  Skyline kubeconfig download endpoint (added by the
-  [skyline-charm](https://github.com/Jarru01/skyline-charm)) checks cluster
-  ownership: owner → today's admin-cert kubeconfig; member → embed the member's live keystone token with the CA
-  fetched via a **service account** (never the admin cert). Requires in-cluster
-  RBAC bindings for member webhook groups, and member-token downloads expire with
-  the keystone token (~1h).
-* **Viable route B (standalone issuer):** a small service of our own that relays
-  the CA via a service account and assembles member token kubeconfigs — **no
-  OpenStack/charm code touched**, but is a separate component to host and
-  maintain.
-* Both are deferred: **not built, not needed** for the current single-owner use.
+| Keystone role in the project | In the cluster |
+|---|---|
+| `k8s_admin` | everything |
+| `k8s_developer` | full access to common resources in every namespace except `kube-system`; read RBAC and nodes; create/update CertificateSigningRequests |
+| `k8s_viewer` | read common resources (**including Secrets**) outside `kube-system`; read RBAC and nodes |
+| none (`member` only) | nothing (`403`) |
+
+**Cloud admin, once:** create the roles, then grant them per user:
+
+```bash
+openstack role create k8s_admin; openstack role create k8s_developer; openstack role create k8s_viewer
+openstack role add --project <project> --user <user> k8s_developer
+openstack role remove --project <project> --user <user> k8s_developer   # revoke
+```
+
+**Kubeconfig (no secrets inside, can be shared with the whole team):**
+[`keystone-access/keystone-kubeconfig.sh`](keystone-access/keystone-kubeconfig.sh)
+builds it from the cluster's API address and CA. Reading the CA needs
+`certificate:get`, i.e. the cluster creator runs it and shares the file — or, to
+let every project member build it themselves, add this rule to the `policy.d`
+file (the CA is public data; the admin cert stays creator-only because
+`certificate:create` is unchanged):
+
+```yaml
+"certificate:get": "rule:admin_or_owner or rule:cluster_user"
+```
+
+**Each user:**
+
+1. create an application credential (Skyline/Horizon → Identity → Application
+   Credentials, or `openstack application credential create kubectl`);
+2. install `kubectl` and `client-keystone-auth` — the last release that ships the
+   binary is cloud-provider-openstack
+   [v1.23.0](https://github.com/kubernetes/cloud-provider-openstack/releases/tag/v1.23.0)
+   (`client-keystone-auth` inside the `cloud-provider-openstack-v1.23.0-<os>-amd64`
+   archive; newer releases only publish container images);
+3. export the credential and use kubectl as usual:
+
+```bash
+export OS_AUTH_URL=https://<keystone-public>:5000/v3
+export OS_APPLICATION_CREDENTIAL_ID=<id> OS_APPLICATION_CREDENTIAL_SECRET=<secret>
+kubectl --kubeconfig <cluster>-keystone.yaml get pods
+```
+
+Verified on the reference cloud (2026-12-21, webhook v1.18.0, client v1.23.0,
+Kubernetes 1.26.8): the webhook trusts the cloud CA out of the box
+(`--keystone-ca-file /etc/kubernetes/ca-bundle.crt`); `k8s_developer` worked
+everywhere but `kube-system` and could not create a `cluster-admin` binding;
+`k8s_viewer` could read but not write; a project `member` without a `k8s_*` role
+got `403`; the API server saw the real user name (`User "t9-b"`). Removing the
+role revoked access **within 1 s** (client-keystone-auth requests a new token for
+every command, so the API server's auth cache does not apply); deleting the
+application credential revoked it immediately. A project member built a working
+kubeconfig with the `certificate:get` rule above, while `openstack coe cluster
+config` still failed for them on `certificate:create`. The script itself was
+tested with the creator's CLI environment.
+
+> **Security caveat:** the webhook policy lets `k8s_developer` update
+> CertificateSigningRequests, and Magnum clusters lack the `CertificateApproval` /
+> `CertificateSigning` / `CertificateSubjectRestriction` admission plugins. In the
+> test a `k8s_developer` **approved** a CSR for `O=system:masters`; no certificate
+> was issued only because the golden template leaves `cert_manager_api` off (no
+> `--cluster-signing-*` flags on the controller manager). Keep `cert_manager_api`
+> off, or remove `certificateSigningRequests` from the developer rule in
+> `k8s-keystone-auth-policy`. Note also that `k8s_viewer` can read Secrets.
+
+Compared with ServiceAccounts: access follows project membership (no per-member
+work in the cluster, real identity, near-instant revocation), but a role applies to
+the whole cluster (no per-member namespaces or quotas) and users need
+`client-keystone-auth` plus an application credential. A Skyline button issuing
+this kubeconfig (CA read via a service account) would be a convenience on top; it
+is not built.
 
 ---
 

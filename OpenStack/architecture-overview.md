@@ -166,16 +166,17 @@ in-cluster RBAC path for the same project to share a cluster: the
 `k8s-keystone-auth` webhook, OpenStack roles `k8s_admin`/`k8s_developer`/
 `k8s_viewer` map to Kubernetes permissions, and the `k8s-keystone-auth-policy` +
 `keystone-sync-policy` ConfigMaps grant users in the project access to that
-cluster. It's real but the looser/more manual model — and the kubeconfig side of
-it is where the friction lives: `GET /v1/certificates/<cluster>` returns only the
-cluster CA, and the client mints the full-admin client cert itself (CSR
-`CN=admin, O=system:masters`, signed via `certificate:create`). Both calls share
-the same creator/admin policy gate, so a plain `member` cannot fetch even the CA to
-build a token kubeconfig. Granting `admin` is no workaround: in Magnum it is not
-project-scoped (an `admin` in any project can view, resize and delete clusters in
-all projects), so it belongs to cloud administrators only. So sharing is workable,
-but "proper, fully-automatic per-user kubeconfig issuance" is a gap (see
-`k8s-cluster-usage.md` — Future work).
+cluster. The kubeconfig side is where the friction lives: `GET
+/v1/certificates/<cluster>` returns only the cluster CA, and the client mints the
+full-admin client cert itself (CSR `CN=admin, O=system:masters`, signed via
+`certificate:create`). Both calls share the same creator/admin policy gate, so a
+plain `member` cannot fetch even the CA — the creator shares a secret-free
+Keystone-token kubeconfig, or a `policy.d` rule opens `certificate:get` to the
+project. This path is verified end to end (see `k8s-cluster-usage.md` —
+"Keystone-token access"); the simpler default for teams is ServiceAccounts
+("Giving team members access"). Granting `admin` is no workaround: in Magnum it is
+not project-scoped (an `admin` in any project can view, resize and delete clusters
+in all projects), so it belongs to cloud administrators only.
 
 **Scale is proven** at the cluster level: CERN ran Magnum in production and tested
 bays up to ~1,000 nodes (2M req/s on a 200-node bay). Documented scale costs:
@@ -194,8 +195,8 @@ model survives because the tenant boundary remains *between* clusters).
 
 **Conclusion:** Magnum is the right tool for "many users, each with their own
 cluster" (most future-proofly on a CAPI driver). For "one big shared cluster with
-per-user RBAC inside" it *can* work via the keystone webhook path above, but it's
-the secondary, manual model with clunky kubeconfig issuance — if shared-cluster
+per-user RBAC inside" it *can* work via ServiceAccounts or the keystone webhook
+path above, but it's the secondary model without a built-in kubeconfig issuer — if shared-cluster
 RBAC were the *primary* goal, managed-k8s territory (Rancher/RKE, OpenShift)
 would serve it better; fittingly this cloud's k8s binaries are already the
 `-rancher1` distro builds.
