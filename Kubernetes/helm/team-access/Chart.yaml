@@ -1,0 +1,8 @@
+apiVersion: v2
+name: team-access
+description: >-
+  Team access to a Magnum cluster with ServiceAccounts: one namespace per member
+  with a ServiceAccount, a RoleBinding, a long-lived token and resource limits.
+type: application
+version: 0.1.0
+kubeVersion: ">=1.24.0-0"

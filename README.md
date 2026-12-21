@@ -52,7 +52,9 @@ Document | Description
 [Cloud prerequisites](OpenStack/cloud-prerequisites.md) | What a target cloud must provide (API reachability, egress, Cinder/Octavia/Barbican) + symptom table
 [Known limitations](OpenStack/limitations.md) | Internet dependency, EOL stack, storage/PVCs by cloud, etcd backups, LoadBalancer verified
 [Flannel patch](Magnum/fix-flannel-final.py) | Patches two magnum fragments idempotently: `flannel-service.sh` (init container copies `/flannel` from the rancher mirror and fetches the standard CNI plugins, eliminating node-level CNI fixes) and `rotate-kubernetes-ca-certs-master.sh` (CA rotation no longer fails on the missing `calico-node` DaemonSet)
-[Team access script](Kubernetes/team-access/add-member.sh) | Lets the cluster creator give another team member access: own namespace, ServiceAccount, RoleBinding (`edit`) and a token kubeconfig printed to stdout
+[Team access script](Kubernetes/team-access/add-member.sh) | Lets the cluster creator give another team member access: own namespace, ServiceAccount, RoleBinding (`edit`) and a token kubeconfig printed to stdout ([`member-kubeconfig.sh`](Kubernetes/team-access/member-kubeconfig.sh) prints the kubeconfig again, e.g. after a CA rotation)
+[Team access Helm chart](Kubernetes/helm/team-access) | The same for a whole team from a list of members, with a ResourceQuota and LimitRange per member namespace
+[Demo app Helm chart](Kubernetes/helm/demo-web) | Minimal example application (nginx + ConfigMap page, ClusterIP / NodePort / LoadBalancer) for trying Helm on a cluster
 [Magnum policy overrides](Magnum/policy.d/90-kis-restrict.yaml) | `/etc/magnum/policy.d` file: only the cluster creator (or admin) deletes a cluster or rotates its CA; only the owning project (or admin) edits or deletes a cluster template (see the fixes doc §1, issue 6)
 [Kubeconfig examples](Kubernetes/kubeconfig-dashboard-token.example.yaml) / [DNAT](Kubernetes/kubeconfig-dnat.example.yaml) | Ready templates for dashboard and DNAT kubeconfig files
 

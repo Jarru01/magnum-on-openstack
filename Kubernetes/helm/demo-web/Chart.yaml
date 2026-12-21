@@ -1,0 +1,8 @@
+apiVersion: v2
+name: demo-web
+description: >-
+  Minimal example application for Magnum clusters: nginx serving a page from a
+  ConfigMap, exposed as ClusterIP, NodePort or LoadBalancer (Octavia).
+type: application
+version: 0.1.0
+appVersion: "1.25"

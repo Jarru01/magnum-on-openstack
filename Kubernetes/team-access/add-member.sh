@@ -6,6 +6,7 @@
 #   namespace <name>, ServiceAccount <name>, RoleBinding <name>-<clusterrole>
 #   and a long-lived token Secret <name>-token,
 # and prints a kubeconfig for the member to stdout (progress goes to stderr).
+# For a whole team with resource quotas, use the Helm chart in ../helm/team-access.
 #
 # Usage:  add-member.sh <name> [clusterrole]        (default clusterrole: edit)
 #         add-member.sh jano > jano-kubeconfig.yaml
@@ -67,44 +68,4 @@ metadata:
 type: kubernetes.io/service-account-token
 EOF
 
-# The token controller fills the Secret asynchronously.
-TOKEN=""
-for _ in $(seq 1 30); do
-  TOKEN=$(kubectl -n "$NAME" get secret "${NAME}-token" -o jsonpath='{.data.token}' 2>/dev/null | base64 -d || true)
-  [ -n "$TOKEN" ] && break
-  sleep 1
-done
-if [ -z "$TOKEN" ]; then
-  echo "token for ${NAME} was not issued" >&2
-  exit 1
-fi
-
-SERVER=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.server}')
-CA=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
-CLUSTER=$(kubectl config view --minify -o jsonpath='{.clusters[0].name}')
-if [ -z "$CA" ]; then
-  echo "the current kubeconfig has no embedded CA (certificate-authority-data)" >&2
-  exit 1
-fi
-
-cat <<EOF
-apiVersion: v1
-kind: Config
-clusters:
-- name: ${CLUSTER}
-  cluster:
-    server: ${SERVER}
-    certificate-authority-data: ${CA}
-users:
-- name: ${NAME}
-  user:
-    token: ${TOKEN}
-contexts:
-- name: ${NAME}@${CLUSTER}
-  context:
-    cluster: ${CLUSTER}
-    user: ${NAME}
-    namespace: ${NAME}
-current-context: ${NAME}@${CLUSTER}
-EOF
-echo "kubeconfig for ${NAME} written to stdout (namespace ${NAME}, role ${ROLE})" >&2
+exec "$(dirname "$0")/member-kubeconfig.sh" "$NAME"

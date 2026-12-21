@@ -1,0 +1,12 @@
+{{ .Release.Name }} ({{ .Values.replicas }} replicas) in namespace {{ .Release.Namespace }}, service type {{ .Values.service.type }}.
+{{- if eq .Values.service.type "LoadBalancer" }}
+
+Wait for the floating IP (first provision takes a few minutes while Octavia boots
+the amphora), then open it:
+  kubectl -n {{ .Release.Namespace }} get svc {{ .Release.Name }} -w
+{{- else }}
+
+Try it locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }} 8080:{{ .Values.service.port }}
+  curl http://localhost:8080/
+{{- end }}

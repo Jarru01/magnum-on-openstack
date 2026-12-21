@@ -134,8 +134,9 @@ Verified on the reference cloud (2026-12, with the same manifest the script appl
 * deleting the RoleBinding revokes access on the next request; deleting the
   ServiceAccount (or the namespace) invalidates its token within seconds;
 * a **CA rotation does not revoke** the member's token (ServiceAccount signing keys
-  are unchanged) — rerun the script and send the new kubeconfig, which carries the
-  new cluster CA;
+  are unchanged) — rerun the script (or
+  [`team-access/member-kubeconfig.sh`](team-access/member-kubeconfig.sh) `<name>`)
+  and send the new kubeconfig, which carries the new cluster CA;
 * the Secret-based token has no expiry. `kubectl create token --duration=720h`
   issued a token valid for the full 720 h (`--service-account-max-token-expiration`
   is not set by magnum).
@@ -145,6 +146,38 @@ identity), leaving the OpenStack project does not revoke cluster access — dele
 the RoleBinding as well — and `edit` lets the member read Secrets in their own
 namespace, so give every member their own namespace and never bind
 `cluster-admin`.
+
+**A whole team with resource limits: the Helm chart.**
+[`helm/team-access`](helm/team-access) creates the same objects for every member in
+a list, plus a `ResourceQuota` and a `LimitRange` per namespace (defaults sized for
+2 vCPU / 2 GB nodes, see `values.yaml`):
+
+```bash
+cat > team.yaml <<'EOF'
+members:
+  - name: jano
+  - name: fero
+    role: view          # default: edit
+    quota:
+      pods: "3"         # merged over the default quota
+EOF
+helm install team Kubernetes/helm/team-access -n default -f team.yaml
+Kubernetes/team-access/member-kubeconfig.sh jano > jano-kubeconfig.yaml
+# remove a member: delete them from team.yaml and run helm upgrade
+#   (their namespace and everything in it is deleted)
+helm upgrade team Kubernetes/helm/team-access -n default -f team.yaml
+```
+
+Verified on the reference cloud (2026-12-21, Helm 3.13.3): `add-member.sh` end to
+end (rerun is a no-op and prints the same kubeconfig; `cluster-admin` and invalid
+names are refused); with the chart, a 6-replica Deployment stopped at 4 pods on
+`exceeded quota … limits.cpu`, the `view` member could list but not create and
+could not read the other member's namespace, and removing a member with
+`helm upgrade` deleted their namespace and invalidated their token.
+
+> **Keep kubeconfigs private:** `openstack coe cluster config` writes the admin
+> kubeconfig group- and world-readable (Helm warns about it). Run
+> `chmod 600 <dir>/config`, and do the same with the member kubeconfigs.
 
 ### Future work: role-scoped kubeconfigs for shared clusters
 
@@ -225,6 +258,30 @@ kubectl describe pod test-nginx    # full lifecycle events
 kubectl exec test-nginx -- cat /etc/os-release
 kubectl delete pod test-nginx
 ```
+
+### Deploying applications with Helm (verified)
+
+Helm 3 works against Magnum clusters as is, both with the admin kubeconfig and with
+a team member's ServiceAccount kubeconfig (`edit` is enough: Helm keeps its release
+records as Secrets in the member's own namespace). Use a Helm 3 release that
+supports Kubernetes 1.26, e.g. 3.13. [`helm/demo-web`](helm/demo-web) is a minimal
+example (nginx serving a page from a ConfigMap):
+
+```bash
+helm install web Kubernetes/helm/demo-web --set service.type=LoadBalancer --set message="Hello"
+kubectl get svc web -w                     # wait for the floating IP
+helm upgrade web Kubernetes/helm/demo-web --reuse-values --set message="Second version"
+helm history web
+helm rollback web 1
+helm uninstall web                         # also deletes the Octavia load balancer
+```
+
+Verified on the reference cloud (2026-12-21) as a team member with `edit`: the
+release installed into the member's namespace, Octavia assigned a floating IP in
+~3 min and the page answered; `upgrade` rolled the pods to the new page, `rollback`
+restored the first one and `uninstall` removed the service together with its load
+balancer. The member's quota counted the service (`services.loadbalancers 1/1`).
+Without Octavia use `--set service.type=NodePort` or `kubectl port-forward`.
 
 ### Autoscaling & metrics (verified)
 

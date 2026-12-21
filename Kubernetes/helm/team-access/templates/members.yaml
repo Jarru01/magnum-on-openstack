@@ -1,0 +1,83 @@
+{{- range $m := .Values.members }}
+{{- $name := required "every member needs a name" $m.name }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$" $name) }}
+{{- fail (printf "invalid member name %q: use lowercase letters, digits and '-'" $name) }}
+{{- end }}
+{{- $role := default $.Values.defaultRole $m.role }}
+{{- if eq $role "cluster-admin" }}
+{{- fail (printf "member %s: binding cluster-admin is not allowed" $name) }}
+{{- end }}
+{{- $quota := merge (deepCopy (default dict $m.quota)) (deepCopy (default dict $.Values.quota)) }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "team-access.labels" $ | nindent 4 }}
+    team-access/member: {{ $name }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $name }}
+  labels:
+    {{- include "team-access.labels" $ | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-{{ $role }}
+  namespace: {{ $name }}
+  labels:
+    {{- include "team-access.labels" $ | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-token
+  namespace: {{ $name }}
+  labels:
+    {{- include "team-access.labels" $ | nindent 4 }}
+  annotations:
+    kubernetes.io/service-account.name: {{ $name }}
+type: kubernetes.io/service-account-token
+{{- if $quota }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ $name }}-quota
+  namespace: {{ $name }}
+  labels:
+    {{- include "team-access.labels" $ | nindent 4 }}
+spec:
+  hard:
+    {{- range $k, $v := $quota }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+{{- end }}
+{{- if $.Values.limitRange }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ $name }}-limits
+  namespace: {{ $name }}
+  labels:
+    {{- include "team-access.labels" $ | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      {{- toYaml $.Values.limitRange | nindent 6 }}
+{{- end }}
+{{- end }}

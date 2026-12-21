@@ -1,0 +1,23 @@
+replicas: 2
+
+image:
+  repository: nginx
+  tag: 1.25-alpine
+  pullPolicy: IfNotPresent
+
+# Text shown on the page.
+message: Hello from a Magnum cluster
+
+service:
+  # ClusterIP, NodePort, or LoadBalancer (needs Octavia in the cloud; without it
+  # the service stays <pending>).
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 32Mi
+  limits:
+    cpu: 200m
+    memory: 64Mi

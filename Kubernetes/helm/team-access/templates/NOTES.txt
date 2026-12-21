@@ -1,0 +1,10 @@
+Team access for {{ len .Values.members }} member(s):
+{{- range .Values.members }}
+  - {{ .name }}: namespace {{ .name }}, role {{ default $.Values.defaultRole .role }}
+{{- end }}
+
+Kubeconfig for a member (run with your admin kubeconfig):
+  Kubernetes/team-access/member-kubeconfig.sh <name> > <name>-kubeconfig.yaml
+
+Removing a member from `members` and running `helm upgrade` deletes their
+namespace and everything in it. `helm uninstall` removes the whole team.

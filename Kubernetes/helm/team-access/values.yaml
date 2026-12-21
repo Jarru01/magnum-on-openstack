@@ -1,0 +1,38 @@
+# Team members. Each gets namespace <name>, ServiceAccount <name>, a RoleBinding to
+# a ClusterRole, a token Secret <name>-token and (optionally) a ResourceQuota and a
+# LimitRange. Removing a member from this list and running `helm upgrade` DELETES
+# their namespace with everything in it.
+#
+# members:
+#   - name: jano            # lowercase letters, digits and '-'
+#   - name: fero
+#     role: view            # overrides defaultRole
+#     quota:                # merged over the default quota below
+#       pods: "5"
+members: []
+
+# ClusterRole bound in each member's namespace: edit, view or admin.
+# cluster-admin is refused.
+defaultRole: edit
+
+# Default ResourceQuota per member namespace. Set to {} to create none.
+# Sized for small lab clusters (2 vCPU / 2 GB nodes); raise for bigger ones.
+quota:
+  requests.cpu: "1"
+  requests.memory: 1Gi
+  limits.cpu: "2"
+  limits.memory: 2Gi
+  pods: "10"
+  services.loadbalancers: "1"
+  persistentvolumeclaims: "2"
+  requests.storage: 10Gi
+
+# Default container requests/limits, so that pods without them still fit the
+# quota above. Set to {} to create no LimitRange.
+limitRange:
+  default:
+    cpu: 500m
+    memory: 256Mi
+  defaultRequest:
+    cpu: 100m
+    memory: 64Mi
