@@ -8,3 +8,7 @@ Kubeconfig for a member (run with your admin kubeconfig):
 
 Removing a member from `members` and running `helm upgrade` deletes their
 namespace and everything in it. `helm uninstall` removes the whole team.
+
+Namespaces separate trusted members only: without the PodSecurity admission
+plugin (not enabled in Magnum heat-driver clusters) a member with "edit" can run
+a privileged pod and reach cluster-admin.

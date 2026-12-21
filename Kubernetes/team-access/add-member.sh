@@ -19,6 +19,9 @@
 # Notes: the token has no expiry; it is valid until the ServiceAccount is deleted.
 # ClusterRole "edit" lets the member read Secrets in their own namespace, so give
 # each member their own namespace. Never bind "cluster-admin".
+# Isolation is for trusted teams only: Magnum heat-driver clusters lack the
+# PodSecurity admission plugin, so a member with "edit" can run a privileged pod
+# (even on the master) and reach cluster-admin.
 set -euo pipefail
 
 NAME=${1:?usage: add-member.sh <name> [clusterrole]}

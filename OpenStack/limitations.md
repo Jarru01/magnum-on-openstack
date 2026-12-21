@@ -94,6 +94,23 @@ Fix if it ever breaks: bump the CSI labels (`cinder_csi_plugin_tag`,
 registry and set `container_infra_prefix` in the cluster template, then recreate
 the cluster — see `magnum-fixes-and-maintenance.md` §6 (lesson 12).
 
+## 7. No PodSecurity admission and no API audit log
+
+The heat driver starts `kube-apiserver` with a fixed, deprecated
+`--admission-control` list (`NodeRestriction … RuntimeClass`), which disables every
+plugin not listed — including **`PodSecurity`** and the certificate admission
+plugins — and with no `--audit-*` flags; the driver has no audit support at all.
+Consequences (verified 2026-12-21): any user who may create pods can run a
+privileged `hostPath` pod, also on the master (tolerations are not restricted), and
+reach cluster-admin; `pod-security.kubernetes.io/*` namespace labels have no effect;
+and there is no record of who did what in the cluster. Per-member namespaces
+(`team-access`) therefore separate **trusted** team members only. Untested fixes:
+add `PodSecurity` to the `admission_control_list` label at cluster creation (the CLI
+rejects comma-separated label values, so create the template through the API), or
+run a policy engine (Kyverno, Gatekeeper) behind the enabled
+`ValidatingAdmissionWebhook`. Details: `../Kubernetes/k8s-cluster-usage.md`
+("Namespaces separate trusted team members only").
+
 ---
 
 ## Not deployed (reference cloud — context)

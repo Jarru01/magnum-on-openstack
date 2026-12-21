@@ -3,6 +3,11 @@
 # LimitRange. Removing a member from this list and running `helm upgrade` DELETES
 # their namespace with everything in it.
 #
+# Isolation is for trusted teams only: Magnum heat-driver clusters run without the
+# PodSecurity admission plugin, so a member who can create pods (edit) can start a
+# privileged pod on any node, including the master, and reach cluster-admin.
+# See Kubernetes/k8s-cluster-usage.md, "Namespaces separate trusted team members only".
+#
 # members:
 #   - name: jano            # lowercase letters, digits and '-'
 #   - name: fero

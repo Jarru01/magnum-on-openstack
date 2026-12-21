@@ -146,6 +146,22 @@ the RoleBinding as well — and `edit` lets the member read Secrets in their own
 namespace, so give every member their own namespace and never bind
 `cluster-admin`.
 
+> **Namespaces separate trusted team members only.** Magnum's heat-driver
+> clusters start the API server with a fixed `--admission-control` list that does
+> **not** include `PodSecurity` (nor any audit logging). Anyone who may create pods
+> — a ServiceAccount member with `edit`, or `k8s_developer` with Keystone tokens —
+> can run a privileged pod with `hostPath: /`, and with a toleration even on the
+> master. Verified on the reference cloud (2026-12-21): such a pod from an `edit`
+> member ran on the master and could see `/etc/kubernetes/certs` (including
+> `admin.key`), i.e. full cluster-admin is reachable; a
+> `pod-security.kubernetes.io/enforce=restricted` namespace label had no effect.
+> Use this model for teams whose members trust each other, not to isolate
+> untrusted users. A possible fix (untested) is adding `PodSecurity` to the
+> `admission_control_list` label when the cluster is created — the CLI rejects the
+> comma-separated value, so the template would have to be created through the API —
+> or a policy engine (Kyverno, Gatekeeper) via the enabled
+> `ValidatingAdmissionWebhook`.
+
 **A whole team with resource limits: the Helm chart.**
 [`helm/team-access`](helm/team-access) creates the same objects for every member in
 a list, plus a `ResourceQuota` and a `LimitRange` per namespace (defaults sized for
@@ -251,7 +267,9 @@ tested with the creator's CLI environment.
 > was issued only because the golden template leaves `cert_manager_api` off (no
 > `--cluster-signing-*` flags on the controller manager). Keep `cert_manager_api`
 > off, or remove `certificateSigningRequests` from the developer rule in
-> `k8s-keystone-auth-policy`. Note also that `k8s_viewer` can read Secrets.
+> `k8s-keystone-auth-policy`. Note also that `k8s_viewer` can read Secrets, and
+> that `k8s_developer` can create pods, so the missing `PodSecurity` plugin (see
+> "Namespaces separate trusted team members only" above) applies here too.
 
 Compared with ServiceAccounts: access follows project membership (no per-member
 work in the cluster, real identity, near-instant revocation), but a role applies to
