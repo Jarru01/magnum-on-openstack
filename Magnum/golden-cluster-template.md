@@ -269,7 +269,10 @@ administrators.
 > **Access level:** whoever obtains a kubeconfig — creator or cloud admin — gets a
 > `CN=admin, O=system:masters` certificate, i.e. full cluster-admin. There is no RBAC
 > scoping in the download; if you need per-user k8s RBAC, create ServiceAccounts +
-> Roles inside the cluster instead of sharing the kubeconfig.
+> Roles inside the cluster instead of sharing the kubeconfig — see
+> [`../Kubernetes/k8s-cluster-usage.md`](../Kubernetes/k8s-cluster-usage.md)
+> ("Giving team members access") and
+> [`../Kubernetes/team-access/add-member.sh`](../Kubernetes/team-access/add-member.sh).
 
 ---
 

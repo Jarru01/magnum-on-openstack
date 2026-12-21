@@ -112,13 +112,45 @@ project-scoped. Workflow + options: see the permission model in
   webhook *(untested on this cloud — the webhook DaemonSet runs, but the flag's
   token flow has not been verified end-to-end)*. Default remains the admin cert.
 
+### Giving team members access (ServiceAccounts, verified)
+
+Only the cluster creator can download a kubeconfig, so the creator lets other team
+members in **inside Kubernetes**: each member gets their own namespace, a
+ServiceAccount bound to a ClusterRole (default `edit`) and a kubeconfig carrying that
+ServiceAccount's token. [`team-access/add-member.sh`](team-access/add-member.sh) does
+all of it idempotently, run with the creator's admin kubeconfig:
+
+```bash
+export KUBECONFIG=<path-to-your-admin-kubeconfig>
+Kubernetes/team-access/add-member.sh jano > jano-kubeconfig.yaml   # send this file to jano
+kubectl -n jano delete rolebinding jano-edit   # revoke access immediately
+kubectl delete namespace jano                  # remove the member and their workloads
+```
+
+Verified on the reference cloud (2026-12, with the same manifest the script applies):
+
+* the member works in their own namespace and gets `403` for other namespaces,
+  nodes and namespace listing; `edit` cannot change RBAC;
+* deleting the RoleBinding revokes access on the next request; deleting the
+  ServiceAccount (or the namespace) invalidates its token within seconds;
+* a **CA rotation does not revoke** the member's token (ServiceAccount signing keys
+  are unchanged) — rerun the script and send the new kubeconfig, which carries the
+  new cluster CA;
+* the Secret-based token has no expiry. `kubectl create token --duration=720h`
+  issued a token valid for the full 720 h (`--service-account-max-token-expiration`
+  is not set by magnum).
+
+Trade-offs: the member is identified only by the ServiceAccount name (no OpenStack
+identity), leaving the OpenStack project does not revoke cluster access — delete
+the RoleBinding as well — and `edit` lets the member read Secrets in their own
+namespace, so give every member their own namespace and never bind
+`cluster-admin`.
+
 ### Future work: role-scoped kubeconfigs for shared clusters
 
-Current posture assumes **one owner per cluster** — everyone who passes the
-certificates policy (the creator, or a cloud admin) can mint the *same* kind of
-full-admin client cert. There is no per-user split today. If multiple *trusted*
-users must share a cluster with role-based limits later, the relevant facts and
-options:
+Team access today uses ServiceAccounts (above): it works without touching OpenStack
+but is managed by hand by the cluster creator and carries no user identity. If that
+stops being enough, the relevant facts and options for identity-based access:
 
 * **`--use-keystone` already exists** and produces a `token:` kubeconfig — but it
   is gated by the **same** `certificate:get` policy as the cert path, because the
